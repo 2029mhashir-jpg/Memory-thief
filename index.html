@@ -2,281 +2,258 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Carball.com</title>
+    <title>Car Football</title>
     <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        }
         body {
-            background-color: #12161f;
-            color: #ffffff;
+            margin: 0;
+            background: #222;
             display: flex;
+            flex-direction: column;
+            align-items: center;
             justify-content: center;
-            align-items: center;
             height: 100vh;
-            overflow: hidden;
-        }
-        .screen {
-            display: none;
-            flex-direction: column;
-            align-items: center;
-            text-align: center;
-            width: 100%;
-            max-width: 850px;
-        }
-        .screen.active {
-            display: flex;
-        }
-        h1 {
-            font-size: 4rem;
-            letter-spacing: 2px;
-            color: #00d2ff;
-            text-transform: uppercase;
-            margin-bottom: 10px;
-            text-shadow: 0 4px 15px rgba(0, 210, 255, 0.4);
-        }
-        p.subtitle {
-            color: #8b9bb4;
-            margin-bottom: 40px;
-            font-size: 1.1rem;
-        }
-        .btn-group {
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-            width: 280px;
-        }
-        button {
-            padding: 15px 25px;
-            font-size: 1.2rem;
-            font-weight: bold;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: transform 0.15s, background-color 0.2s;
-            text-transform: uppercase;
-        }
-        button:hover {
-            transform: scale(1.05);
-        }
-        .btn-primary {
-            background-color: #00d2ff;
-            color: #12161f;
-        }
-        .btn-primary:hover {
-            background-color: #33dcff;
-        }
-        .btn-secondary {
-            background-color: #ff4b5c;
-            color: #ffffff;
-        }
-        .btn-secondary:hover {
-            background-color: #ff6b7a;
-        }
-        .btn-back {
-            background-color: #2b3344;
-            color: #cbd5e1;
-            margin-top: 15px;
-            font-size: 1rem;
-            padding: 10px 20px;
-        }
-        .btn-back:hover {
-            background-color: #3b465e;
-        }
-        /* Game Arena Styles */
-        #hud {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            width: 800px;
-            padding: 10px 20px;
-            background: #1e2533;
-            border-radius: 8px 8px 0 0;
-            font-size: 1.3rem;
-            font-weight: bold;
+            color: white;
+            font-family: sans-serif;
         }
         canvas {
-            background-color: #2e7d32;
-            border: 4px solid #ffffff;
-            border-radius: 0 0 8px 8px;
-            display: block;
+            background: #2e8b57; /* Grass green */
+            border: 4px solid #fff;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
         }
-        .controls-hint {
-            margin-top: 12px;
-            color: #8b9bb4;
-            font-size: 0.95rem;
+        .controls {
+            margin-top: 10px;
+            font-size: 14px;
+            color: #ccc;
         }
     </style>
 </head>
 <body>
 
-    <!-- MAIN MENU -->
-    <div id="main-menu" class="screen active">
-        <h1>Carball.com</h1>
-        <p class="subtitle">Arcade Car Football</p>
-        <div class="btn-group">
-            <button class="btn-primary" onclick="startGame('Free to Play')">Free to Play</button>
-            <button class="btn-secondary" onclick="showScreen('duels-menu')">Duels</button>
-        </div>
-    </div>
+<canvas id="gameCanvas" width="800" height="500"></canvas>
+<div class="controls">
+    <strong>Player 1 (Red):</strong> W A S D | 
+    <strong>Player 2 (Blue):</strong> Arrow Keys
+</div>
 
-    <!-- DUELS SUBMENU -->
-    <div id="duels-menu" class="screen">
-        <h1>Duels</h1>
-        <p class="subtitle">Select Match Mode</p>
-        <div class="btn-group">
-            <button class="btn-primary" onclick="startGame('1v1')">1v1</button>
-            <button class="btn-primary" onclick="startGame('2v2')">2v2</button>
-            <button class="btn-primary" onclick="startGame('1v1 Bot')">1v1 Bot</button>
-            <button class="btn-back" onclick="showScreen('main-menu')">← Back</button>
-        </div>
-    </div>
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
 
-    <!-- GAME SCREEN -->
-    <div id="game-screen" class="screen">
-        <div id="hud">
-            <span id="mode-label">Mode: Free to Play</span>
-            <span id="score-board">Blue 0 - 0 Red</span>
-            <button class="btn-back" style="margin:0; padding: 6px 14px;" onclick="exitGame()">Quit</button>
-        </div>
-        <canvas id="pitch" width="800" height="450"></canvas>
-        <p id="controls-text" class="controls-hint">Blue Car: W A S D to drive</p>
-    </div>
+// Game State
+let scoreP1 = 0;
+let scoreP2 = 0;
 
-    <script>
-        const canvas = document.getElementById('pitch');
-        const ctx = canvas.getContext('2d');
-        let animationId;
-        let currentMode = '';
-        let scoreBlue = 0;
-        let scoreRed = 0;
+// Inputs
+const keys = {};
+window.addEventListener('keydown', e => keys[e.key] = true);
+window.addEventListener('keyup', e => keys[e.key] = false);
 
-        // Input tracking
-        const keys = {};
-        window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
-        window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+// Car Class
+class Car {
+    constructor(x, y, color, controls) {
+        this.x = x;
+        this.y = y;
+        this.width = 40;
+        this.height = 20;
+        this.angle = 0; // Radians
+        this.speed = 0;
+        this.maxSpeed = 6;
+        this.acceleration = 0.2;
+        this.friction = 0.95;
+        this.turnSpeed = 0.05;
+        this.color = color;
+        this.controls = controls;
+    }
 
-        // Entities
-        let cars = [];
-        let ball = { x: 400, y: 225, radius: 16, vx: 0, vy: 0 };
+    update() {
+        // Acceleration
+        if (keys[this.controls.up]) this.speed += this.acceleration;
+        if (keys[this.controls.down]) this.speed -= this.acceleration;
 
-        function showScreen(screenId) {
-            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-            document.getElementById(screenId).classList.add('active');
+        // Friction
+        this.speed *= this.friction;
+
+        // Turning (only when moving)
+        if (Math.abs(this.speed) > 0.1) {
+            const direction = this.speed > 0 ? 1 : -1;
+            if (keys[this.controls.left]) this.angle -= this.turnSpeed * direction;
+            if (keys[this.controls.right]) this.angle += this.turnSpeed * direction;
         }
 
-        function startGame(mode) {
-            currentMode = mode;
-            scoreBlue = 0;
-            scoreRed = 0;
-            updateScoreboard();
-            document.getElementById('mode-label').innerText = `Mode: ${mode}`;
+        // Movement
+        this.x += Math.cos(this.angle) * this.speed;
+        this.y += Math.sin(this.angle) * this.speed;
 
-            // Set controls text based on mode
-            if (mode === 'Free to Play' || mode === '1v1 Bot') {
-                document.getElementById('controls-text').innerText = 'Blue Car: W A S D to drive';
-            } else {
-                document.getElementById('controls-text').innerText = 'Blue Car: W A S D | Red Car: Arrow Keys';
-            }
+        // Boundary Collision
+        if (this.x < 20) this.x = 20;
+        if (this.x > canvas.width - 20) this.x = canvas.width - 20;
+        if (this.y < 20) this.y = 20;
+        if (this.y > canvas.height - 20) this.y = canvas.height - 20;
+    }
 
-            resetPositions();
-            showScreen('game-screen');
-            gameLoop();
+    draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.angle);
+        
+        // Draw Car Body
+        ctx.fillStyle = this.color;
+        ctx.fillRect(-20, -10, 40, 20);
+        
+        // Draw Headlights
+        ctx.fillStyle = '#ffff00';
+        ctx.fillRect(15, -8, 5, 4);
+        ctx.fillRect(15, 4, 5, 4);
+        
+        // Draw Windshield
+        ctx.fillStyle = '#333';
+        ctx.fillRect(-5, -8, 10, 16);
+
+        ctx.restore();
+    }
+}
+
+// Ball Class
+class Ball {
+    constructor() {
+        this.radius = 10;
+        this.reset();
+    }
+
+    reset() {
+        this.x = canvas.width / 2;
+        this.y = canvas.height / 2;
+        this.vx = 0;
+        this.vy = 0;
+    }
+
+    update() {
+        this.x += this.vx;
+        this.y += this.vy;
+
+        // Friction
+        this.vx *= 0.98;
+        this.vy *= 0.98;
+
+        // Wall Bounce
+        if (this.y - this.radius < 0) {
+            this.y = this.radius;
+            this.vy *= -1;
+        }
+        if (this.y + this.radius > canvas.height) {
+            this.y = canvas.height - this.radius;
+            this.vy *= -1;
         }
 
-        function exitGame() {
-            cancelAnimationFrame(animationId);
-            showScreen('main-menu');
+        // Goal Detection (Left/Right sides)
+        if (this.x < 0) {
+            scoreP2++;
+            this.reset();
+        } else if (this.x > canvas.width) {
+            scoreP1++;
+            this.reset();
         }
 
-        function resetPositions() {
-            ball = { x: 400, y: 225, radius: 16, vx: 0, vy: 0 };
-            cars = [];
-
-            // Player 1 (Blue)
-            cars.push({ x: 150, y: 225, angle: 0, speed: 0, color: '#00d2ff', control: 'wasd' });
-
-            if (currentMode === '1v1') {
-                cars.push({ x: 650, y: 225, angle: Math.PI, speed: 0, color: '#ff4b5c', control: 'arrows' });
-            } else if (currentMode === '1v1 Bot') {
-                cars.push({ x: 650, y: 225, angle: Math.PI, speed: 0, color: '#ff4b5c', control: 'bot' });
-            } else if (currentMode === '2v2') {
-                cars[0].y = 150;
-                cars.push({ x: 150, y: 300, angle: 0, speed: 0, color: '#0099cc', control: 'bot-blue' });
-                cars.push({ x: 650, y: 150, angle: Math.PI, speed: 0, color: '#ff4b5c', control: 'arrows' });
-                cars.push({ x: 650, y: 300, angle: Math.PI, speed: 0, color: '#cc2936', control: 'bot' });
-            }
+        // Simple boundary for sides (if not goal)
+        if ((this.x < 0 || this.x > canvas.width) && (this.y > 50 && this.y < canvas.height - 50)) {
+             // This handles the side walls if we wanted them, but for football we usually just have goals
         }
+    }
 
-        function updateScoreboard() {
-            document.getElementById('score-board').innerText = `Blue ${scoreBlue} - ${scoreRed} Red`;
-        }
+    draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fillStyle = 'white';
+        ctx.fill();
+        ctx.strokeStyle = 'black';
+        ctx.stroke();
+    }
+}
 
-        function update() {
-            // Update Cars
-            cars.forEach(car => {
-                if (car.control === 'wasd') {
-                    if (keys['w']) car.speed += 0.25;
-                    if (keys['s']) car.speed -= 0.2;
-                    if (keys['a']) car.angle -= 0.06;
-                    if (keys['d']) car.angle += 0.06;
-                } else if (car.control === 'arrows') {
-                    if (keys['arrowup']) car.speed += 0.25;
-                    if (keys['arrowdown']) car.speed -= 0.2;
-                    if (keys['arrowleft']) car.angle -= 0.06;
-                    if (keys['arrowright']) car.angle += 0.06;
-                } else if (car.control === 'bot' || car.control === 'bot-blue') {
-                    // Simple AI chasing the ball
-                    const targetAngle = Math.atan2(ball.y - car.y, ball.x - car.x);
-                    car.angle = targetAngle;
-                    car.speed = 3.2;
-                }
+// Initialize Objects
+const p1 = new Car(100, canvas.height / 2, 'red', { up: 'w', down: 's', left: 'a', right: 'd' });
+const p2 = new Car(canvas.width - 100, canvas.height / 2, 'blue', { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' });
+const ball = new Ball();
 
-                // Friction & Max Speed
-                car.speed *= 0.94;
-                car.x += Math.cos(car.angle) * car.speed;
-                car.y += Math.sin(car.angle) * car.speed;
+// Collision Detection between Car and Ball
+function checkCollision(car, ball) {
+    const dx = ball.x - car.x;
+    const dy = ball.y - car.y;
+    const distance = Math.sqrt(dx * dx + dy * dy);
 
-                // Keep cars inside pitch
-                car.x = Math.max(20, Math.min(canvas.width - 20, car.x));
-                car.y = Math.max(20, Math.min(canvas.height - 20, car.y));
+    if (distance < car.width / 2 + ball.radius) {
+        // Calculate angle of collision
+        const angle = Math.atan2(dy, dx);
+        
+        // Push ball away
+        const force = 5;
+        ball.vx = Math.cos(angle) * force;
+        ball.vy = Math.sin(angle) * force;
+        
+        // Add some car momentum to the ball
+        ball.vx += Math.cos(car.angle) * car.speed * 0.5;
+        ball.vy += Math.sin(car.angle) * car.speed * 0.5;
+    }
+}
 
-                // Car to Ball Collision
-                const dx = ball.x - car.x;
-                const dy = ball.y - car.y;
-                const dist = Math.hypot(dx, dy);
-                if (dist < ball.radius + 18) {
-                    const hitAngle = Math.atan2(dy, dx);
-                    const force = Math.max(Math.abs(car.speed) * 1.5, 4);
-                    ball.vx = Math.cos(hitAngle) * force;
-                    ball.vy = Math.sin(hitAngle) * force;
-                }
-            });
+// Draw Field Lines
+function drawField() {
+    ctx.strokeStyle = 'white';
+    ctx.lineWidth = 2;
+    
+    // Center Line
+    ctx.beginPath();
+    ctx.moveTo(canvas.width / 2, 0);
+    ctx.lineTo(canvas.width / 2, canvas.height);
+    ctx.stroke();
 
-            // Update Ball
-            ball.x += ball.vx;
-            ball.y += ball.vy;
-            ball.vx *= 0.985;
-            ball.vy *= 0.985;
+    // Center Circle
+    ctx.beginPath();
+    ctx.arc(canvas.width / 2, canvas.height / 2, 50, 0, Math.PI * 2);
+    ctx.stroke();
 
-            // Top & Bottom Wall Bounce
-            if (ball.y - ball.radius < 0 || ball.y + ball.radius > canvas.height) {
-                ball.vy *= -1;
-                ball.y = Math.max(ball.radius, Math.min(canvas.height - ball.radius, ball.y));
-            }
+    // Goals
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.fillRect(0, canvas.height / 2 - 50, 10, 100); // Left Goal
+    ctx.fillRect(canvas.width - 10, canvas.height / 2 - 50, 10, 100); // Right Goal
+}
 
-            // Goal Detection (Middle 140px of left and right walls)
-            const inGoalY = ball.y > 155 && ball.y < 295;
-            if (ball.x - ball.radius < 0) {
-                if (inGoalY) {
-                    scoreRed++;
-                    updateScoreboard();
-                    resetPositions();
-                } else {
-                    ball.vx *= -1;
-                    ball.x = ball.radius;
-                }
+// Main Game Loop
+function gameLoop() {
+    // Clear Canvas
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Draw Field
+    drawField();
+
+    // Update Entities
+    p1.update();
+    p2.update();
+    ball.update();
+
+    // Check Collisions
+    checkCollision(p1, ball);
+    checkCollision(p2, ball);
+
+    // Draw Entities
+    p1.draw();
+    p2.draw();
+    ball.draw();
+
+    // Draw Score
+    ctx.fillStyle = 'white';
+    ctx.font = '30px Arial';
+    ctx.fillText(scoreP1, 50, 50);
+    ctx.fillText(scoreP2, canvas.width - 80, 50);
+
+    requestAnimationFrame(gameLoop);
+}
+
+// Start Game
+gameLoop();
+
+</script>
+</body>
+</html>
+
+            
