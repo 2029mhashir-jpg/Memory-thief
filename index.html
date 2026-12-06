@@ -2,256 +2,223 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Car Football</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Turball Clone - GitHub Edition</title>
     <style>
-        body {
-            margin: 0;
-            background: #222;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
+        body { margin: 0; overflow: hidden; background-color: #87CEEB; }
+        canvas { display: block; }
+        #info {
+            position: absolute;
+            top: 10px;
+            left: 10px;
             color: white;
-            font-family: sans-serif;
-        }
-        canvas {
-            background: #2e8b57; /* Grass green */
-            border: 4px solid #fff;
-            box-shadow: 0 0 20px rgba(0,0,0,0.5);
-        }
-        .controls {
-            margin-top: 10px;
-            font-size: 14px;
-            color: #ccc;
+            font-family: Arial, sans-serif;
+            font-size: 16px;
+            background: rgba(0,0,0,0.5);
+            padding: 10px;
+            border-radius: 5px;
+            pointer-events: none;
         }
     </style>
+    <!-- Load Three.js and Cannon.js from CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
 </head>
 <body>
+    <div id="info">
+        Use <b>WASD</b> or <b>Arrow Keys</b> to drive.<br>
+        Hit the ball into the goal!
+    </div>
 
-<canvas id="gameCanvas" width="800" height="500"></canvas>
-<div class="controls">
-    <strong>Player 1 (Red):</strong> W A S D | 
-    <strong>Player 2 (Blue):</strong> Arrow Keys
-</div>
+    <script>
+        // --- SETUP THREE.JS (VISUALS) ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB); // Sky blue
 
-<script>
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 10, 20);
+        camera.lookAt(0, 0, 0);
 
-// Game State
-let scoreP1 = 0;
-let scoreP2 = 0;
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
 
-// Inputs
-const keys = {};
-window.addEventListener('keydown', e => keys[e.key] = true);
-window.addEventListener('keyup', e => keys[e.key] = false);
+        // Lights
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
 
-// Car Class
-class Car {
-    constructor(x, y, color, controls) {
-        this.x = x;
-        this.y = y;
-        this.width = 40;
-        this.height = 20;
-        this.angle = 0; // Radians
-        this.speed = 0;
-        this.maxSpeed = 6;
-        this.acceleration = 0.2;
-        this.friction = 0.95;
-        this.turnSpeed = 0.05;
-        this.color = color;
-        this.controls = controls;
-    }
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(10, 20, 10);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
 
-    update() {
-        // Acceleration
-        if (keys[this.controls.up]) this.speed += this.acceleration;
-        if (keys[this.controls.down]) this.speed -= this.acceleration;
+        // --- SETUP CANNON.JS (PHYSICS) ---
+        const world = new CANNON.World();
+        world.gravity.set(0, -9.82, 0); // Gravity
+        world.broadphase = new CANNON.NaiveBroadphase();
+        world.solver.iterations = 10;
 
-        // Friction
-        this.speed *= this.friction;
+        // Materials
+        const groundMaterial = new CANNON.Material();
+        const ballMaterial = new CANNON.Material();
+        const carMaterial = new CANNON.Material();
 
-        // Turning (only when moving)
-        if (Math.abs(this.speed) > 0.1) {
-            const direction = this.speed > 0 ? 1 : -1;
-            if (keys[this.controls.left]) this.angle -= this.turnSpeed * direction;
-            if (keys[this.controls.right]) this.angle += this.turnSpeed * direction;
+        // Contact behavior (bounciness)
+        const contactMaterial = new CANNON.ContactMaterial(groundMaterial, ballMaterial, {
+            friction: 0.1,
+            restitution: 0.7 // Bounciness
+        });
+        world.addContactMaterial(contactMaterial);
+
+        // --- CREATE OBJECTS ---
+
+        // 1. Ground (Field)
+        const groundShape = new CANNON.Plane();
+        const groundBody = new CANNON.Body({ mass: 0, material: groundMaterial });
+        groundBody.addShape(groundShape);
+        groundBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2); // Rotate to be flat
+        world.addBody(groundBody);
+
+        const groundMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(40, 1, 40),
+            new THREE.MeshStandardMaterial({ color: 0x228B22 }) // Green grass
+        );
+        groundMesh.receiveShadow = true;
+        groundMesh.position.y = -0.5;
+        scene.add(groundMesh);
+
+        // Walls (Simple boundaries)
+        const wallShape = new CANNON.Box(new CANNON.Vec3(0.5, 5, 20));
+        const leftWall = new CANNON.Body({ mass: 0 });
+        leftWall.addShape(wallShape);
+        leftWall.position.set(-20, 0, 0);
+        world.addBody(leftWall);
+
+        const rightWall = new CANNON.Body({ mass: 0 });
+        rightWall.addShape(wallShape);
+        rightWall.position.set(20, 0, 0);
+        world.addBody(rightWall);
+
+        const backWallShape = new CANNON.Box(new CANNON.Vec3(20, 5, 0.5));
+        const backWallBody = new CANNON.Body({ mass: 0 });
+        backWallBody.addShape(backWallShape);
+        backWallBody.position.set(0, 0, -20);
+        world.addBody(backWallBody);
+
+        const frontWall = new CANNON.Body({ mass: 0 });
+        frontWall.addShape(backWallShape);
+        frontWall.position.set(0, 0, 20);
+        world.addBody(frontWall);
+
+        // 2. The Ball
+        const ballRadius = 1;
+        const ballShape = new CANNON.Sphere(ballRadius);
+        const ballBody = new CANNON.Body({ mass: 1, material: ballMaterial });
+        ballBody.addShape(ballShape);
+        ballBody.position.set(0, 5, 0);
+        ballBody.linearDamping = 0.3;
+        ballBody.angularDamping = 0.3;
+        world.addBody(ballBody);
+
+        const ballMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(ballRadius, 32, 32),
+            new THREE.MeshStandardMaterial({ color: 0xffffff })
+        );
+        ballMesh.castShadow = true;
+        scene.add(ballMesh);
+
+        // 3. The Car
+        const carWidth = 2;
+        const carHeight = 1;
+        const carLength = 4;
+        const carShape = new CANNON.Box(new CANNON.Vec3(carWidth/2, carHeight/2, carLength/2));
+        const carBody = new CANNON.Body({ mass: 10, material: carMaterial });
+        carBody.addShape(carShape);
+        carBody.position.set(0, 2, 10);
+        carBody.linearDamping = 0.5;
+        carBody.angularDamping = 0.5;
+        world.addBody(carBody);
+
+        const carMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(carWidth, carHeight, carLength),
+            new THREE.MeshStandardMaterial({ color: 0xff0000 }) // Red car
+        );
+        carMesh.castShadow = true;
+        scene.add(carMesh);
+
+        // --- INPUT HANDLING ---
+        const keys = { w: false, a: false, s: false, d: false };
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'w' || e.key === 'ArrowUp') keys.w = true;
+            if (e.key === 's' || e.key === 'ArrowDown') keys.s = true;
+            if (e.key === 'a' || e.key === 'ArrowLeft') keys.a = true;
+            if (e.key === 'd' || e.key === 'ArrowRight') keys.d = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if (e.key === 'w' || e.key === 'ArrowUp') keys.w = false;
+            if (e.key === 's' || e.key === 'ArrowDown') keys.s = false;
+            if (e.key === 'a' || e.key === 'ArrowLeft') keys.a = false;
+            if (e.key === 'd' || e.key === 'ArrowRight') keys.d = false;
+        });
+
+        // --- GAME LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // Update Physics
+            world.step(1 / 60);
+
+            // Sync Visuals with Physics
+            carMesh.position.copy(carBody.position);
+            carMesh.quaternion.copy(carBody.quaternion);
+
+            ballMesh.position.copy(ballBody.position);
+            ballMesh.quaternion.copy(ballBody.quaternion);
+
+            // Car Control Logic
+            const speed = 20;
+            const turnSpeed = 2;
+
+            // Get car's forward direction
+            const forward = new THREE.Vector3(0, 0, 1);
+            forward.applyQuaternion(carMesh.quaternion);
+
+            if (keys.w) {
+                carBody.applyForce(new CANNON.Vec3(forward.x * speed, 0, forward.z * speed), carBody.position);
+            }
+            if (keys.s) {
+                carBody.applyForce(new CANNON.Vec3(-forward.x * speed, 0, -forward.z * speed), carBody.position);
+            }
+            if (keys.a) {
+                carBody.angularVelocity.y += turnSpeed * 0.1;
+            }
+            if (keys.d) {
+                carBody.angularVelocity.y -= turnSpeed * 0.1;
+            }
+
+            // Camera Follow Logic
+            const relativeCameraOffset = new THREE.Vector3(0, 10, 20);
+            const cameraOffset = relativeCameraOffset.applyMatrix4(carMesh.matrixWorld);
+            
+            // Smoothly move camera towards target position
+            camera.position.lerp(cameraOffset, 0.1);
+            camera.lookAt(carMesh.position);
+
+            renderer.render(scene, camera);
         }
 
-        // Movement
-        this.x += Math.cos(this.angle) * this.speed;
-        this.y += Math.sin(this.angle) * this.speed;
+        // Handle Window Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
 
-        // Boundary Collision
-        if (this.x < 20) this.x = 20;
-        if (this.x > canvas.width - 20) this.x = canvas.width - 20;
-        if (this.y < 20) this.y = 20;
-        if (this.y > canvas.height - 20) this.y = canvas.height - 20;
-    }
-
-    draw() {
-        ctx.save();
-        ctx.translate(this.x, this.y);
-        ctx.rotate(this.angle);
-        
-        // Draw Car Body
-        ctx.fillStyle = this.color;
-        ctx.fillRect(-20, -10, 40, 20);
-        
-        // Draw Headlights
-        ctx.fillStyle = '#ffff00';
-        ctx.fillRect(15, -8, 5, 4);
-        ctx.fillRect(15, 4, 5, 4);
-        
-        // Draw Windshield
-        ctx.fillStyle = '#333';
-        ctx.fillRect(-5, -8, 10, 16);
-
-        ctx.restore();
-    }
-}
-
-// Ball Class
-class Ball {
-    constructor() {
-        this.radius = 10;
-        this.reset();
-    }
-
-    reset() {
-        this.x = canvas.width / 2;
-        this.y = canvas.height / 2;
-        this.vx = 0;
-        this.vy = 0;
-    }
-
-    update() {
-        this.x += this.vx;
-        this.y += this.vy;
-
-        // Friction
-        this.vx *= 0.98;
-        this.vy *= 0.98;
-
-        // Wall Bounce
-        if (this.y - this.radius < 0) {
-            this.y = this.radius;
-            this.vy *= -1;
-        }
-        if (this.y + this.radius > canvas.height) {
-            this.y = canvas.height - this.radius;
-            this.vy *= -1;
-        }
-
-        // Goal Detection (Left/Right sides)
-        if (this.x < 0) {
-            scoreP2++;
-            this.reset();
-        } else if (this.x > canvas.width) {
-            scoreP1++;
-            this.reset();
-        }
-
-        // Simple boundary for sides (if not goal)
-        if ((this.x < 0 || this.x > canvas.width) && (this.y > 50 && this.y < canvas.height - 50)) {
-             // This handles the side walls if we wanted them, but for football we usually just have goals
-        }
-    }
-
-    draw() {
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-        ctx.fillStyle = 'white';
-        ctx.fill();
-        ctx.strokeStyle = 'black';
-        ctx.stroke();
-    }
-}
-
-// Initialize Objects
-const p1 = new Car(100, canvas.height / 2, 'red', { up: 'w', down: 's', left: 'a', right: 'd' });
-const p2 = new Car(canvas.width - 100, canvas.height / 2, 'blue', { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' });
-const ball = new Ball();
-
-// Collision Detection between Car and Ball
-function checkCollision(car, ball) {
-    const dx = ball.x - car.x;
-    const dy = ball.y - car.y;
-    const distance = Math.sqrt(dx * dx + dy * dy);
-
-    if (distance < car.width / 2 + ball.radius) {
-        // Calculate angle of collision
-        const angle = Math.atan2(dy, dx);
-        
-        // Push ball away
-        const force = 5;
-        ball.vx = Math.cos(angle) * force;
-        ball.vy = Math.sin(angle) * force;
-        
-        // Add some car momentum to the ball
-        ball.vx += Math.cos(car.angle) * car.speed * 0.5;
-        ball.vy += Math.sin(car.angle) * car.speed * 0.5;
-    }
-}
-
-// Draw Field Lines
-function drawField() {
-    ctx.strokeStyle = 'white';
-    ctx.lineWidth = 2;
-    
-    // Center Line
-    ctx.beginPath();
-    ctx.moveTo(canvas.width / 2, 0);
-    ctx.lineTo(canvas.width / 2, canvas.height);
-    ctx.stroke();
-
-    // Center Circle
-    ctx.beginPath();
-    ctx.arc(canvas.width / 2, canvas.height / 2, 50, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Goals
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-    ctx.fillRect(0, canvas.height / 2 - 50, 10, 100); // Left Goal
-    ctx.fillRect(canvas.width - 10, canvas.height / 2 - 50, 10, 100); // Right Goal
-}
-
-// Main Game Loop
-function gameLoop() {
-    // Clear Canvas
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // Draw Field
-    drawField();
-
-    // Update Entities
-    p1.update();
-    p2.update();
-    ball.update();
-
-    // Check Collisions
-    checkCollision(p1, ball);
-    checkCollision(p2, ball);
-
-    // Draw Entities
-    p1.draw();
-    p2.draw();
-    ball.draw();
-
-    // Draw Score
-    ctx.fillStyle = 'white';
-    ctx.font = '30px Arial';
-    ctx.fillText(scoreP1, 50, 50);
-    ctx.fillText(scoreP2, canvas.width - 80, 50);
-
-    requestAnimationFrame(gameLoop);
-}
-
-// Start Game
-gameLoop();
-
-</script>
+        // Start the loop
+        animate();
+    </script>
 </body>
 </html>
